@@ -1,0 +1,451 @@
+name: Build Kalender APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Install dependencies and initialize Capacitor
+        run: |
+          if [ ! -f package.json ]; then
+            npm init -y
+          fi
+          npm install --no-audit --no-fund @capacitor/core @capacitor/cli @capacitor/android
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
+      - name: Sync index.html into www/index.html
+        run: |
+          mkdir -p www
+          if [ -f index.html ]; then
+            cp -f index.html www/index.html
+          elif [ -f www/index.html ]; then
+            echo "Using existing www/index.html"
+          else
+            echo "<html><body><h1>App</h1></body></html>" > www/index.html
+          fi
+          npx cap copy android
+
+      - name: Scale app icon into mipmap folders
+        run: |
+          python3 -m pip install --no-cache-dir --break-system-packages Pillow || (sudo apt-get update && sudo apt-get install -y python3-pil)
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          try:
+              from PIL import Image
+          except ImportError:
+              print("Pillow could not be imported; skipping icon scaling.")
+              raise SystemExit(0)
+
+          icon_candidates = [Path("app-icon.png"), Path("app-icon.jpg"), Path("app-icon.jpeg")]
+          src_icon = next((p for p in icon_candidates if p.exists()), None)
+          res_dir = Path("android/app/src/main/res")
+
+          if src_icon and res_dir.exists():
+              for anydpi_dir in res_dir.glob("mipmap-anydpi*"):
+                  if anydpi_dir.is_dir():
+                      shutil.rmtree(anydpi_dir, ignore_errors=True)
+
+              densities = {
+                  "mipmap-mdpi": (48, 48),
+                  "mipmap-hdpi": (72, 72),
+                  "mipmap-xhdpi": (96, 96),
+                  "mipmap-xxhdpi": (144, 144),
+                  "mipmap-xxxhdpi": (192, 192),
+              }
+
+              with Image.open(src_icon) as img:
+                  rgba_img = img.convert("RGBA")
+                  for folder, size in densities.items():
+                      target_dir = res_dir / folder
+                      target_dir.mkdir(parents=True, exist_ok=True)
+                      resized = rgba_img.resize(size, Image.Resampling.LANCZOS)
+                      resized.save(target_dir / "ic_launcher.png", format="PNG")
+                      resized.save(target_dir / "ic_launcher_round.png", format="PNG")
+                      resized.save(target_dir / "ic_launcher_foreground.png", format="PNG")
+              print(f"Scaled icon from {src_icon} into mipmap densities.")
+          else:
+              print("No app-icon.png/.jpg found; skipping icon scaling.")
+          PY
+
+      - name: Ensure AndroidManifest permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest_path.exists():
+              ns = "http://schemas.android.com/apk/res/android"
+              ET.register_namespace("android", ns)
+              tree = ET.parse(manifest_path)
+              root = tree.getroot()
+              required_perms = [
+                  "android.permission.INTERNET",
+                  "android.permission.RECORD_AUDIO",
+                  "android.permission.CAMERA",
+                  "android.permission.READ_MEDIA_IMAGES",
+                  "android.permission.READ_EXTERNAL_STORAGE",
+              ]
+              existing = {
+                  elem.attrib.get(f"{{{ns}}}name")
+                  for elem in root.findall("uses-permission")
+              }
+              for perm in required_perms:
+                  if perm not in existing:
+                      el = ET.Element("uses-permission", {f"{{{ns}}}name": perm})
+                      root.insert(0, el)
+              tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
+          PY
+      - name: Generate MainActivity.java with TTS, SpeechRecognizer and BridgeWebChromeClient
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+
+          cfg_path = Path("capacitor.config.json")
+          app_id = "de.swi64.app"
+          if cfg_path.exists():
+              cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+              app_id = cfg.get("appId", app_id)
+
+          pkg_dir = Path("android/app/src/main/java") / Path(*app_id.split("."))
+          pkg_dir.mkdir(parents=True, exist_ok=True)
+          target_java = pkg_dir / "MainActivity.java"
+
+          java_code = """package __APP_ID__;
+
+          import android.Manifest;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.speech.RecognitionListener;
+          import android.speech.RecognizerIntent;
+          import android.speech.SpeechRecognizer;
+          import android.speech.tts.TextToSpeech;
+          import android.speech.tts.UtteranceProgressListener;
+          import android.webkit.PermissionRequest;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebView;
+          import androidx.annotation.Nullable;
+          import androidx.core.app.ActivityCompat;
+          import androidx.core.content.ContextCompat;
+          import com.getcapacitor.BridgeActivity;
+          import com.getcapacitor.BridgeWebChromeClient;
+          import java.util.ArrayList;
+          import java.util.List;
+          import java.util.Locale;
+          import java.util.UUID;
+          import org.json.JSONObject;
+
+          public class MainActivity extends BridgeActivity {
+
+              private static final int REQ_PERMISSIONS = 1001;
+              private static final int REQ_FILE_CHOOSER = 1002;
+              private static final int TTS_CHUNK_SIZE = 500;
+
+              private TextToSpeech tts;
+              private boolean ttsReady = false;
+              private SpeechRecognizer speechRecognizer;
+              private boolean continuousListening = false;
+              private boolean isSpeaking = false;
+              private ValueCallback<Uri[]> filePathCallback;
+              private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  requestRuntimePermissions();
+                  initTts();
+                  initSpeechRecognizer();
+                  setupWebChromeClient();
+              }
+
+              private void requestRuntimePermissions() {
+                  List<String> needed = new ArrayList<>();
+                  String[] perms = new String[] {
+                      Manifest.permission.RECORD_AUDIO,
+                      Manifest.permission.CAMERA
+                  };
+                  for (String p : perms) {
+                      if (ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED) {
+                          needed.add(p);
+                      }
+                  }
+                  if (!needed.isEmpty()) {
+                      ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), REQ_PERMISSIONS);
+                  }
+              }
+
+              private void initTts() {
+                  tts = new TextToSpeech(this, status -> {
+                      if (status == TextToSpeech.SUCCESS) {
+                          int langRes = tts.setLanguage(Locale.getDefault());
+                          if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+                              tts.setLanguage(Locale.GERMAN);
+                          }
+                          ttsReady = true;
+                          tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                              @Override
+                              public void onStart(String utteranceId) {
+                                  isSpeaking = true;
+                              }
+
+                              @Override
+                              public void onDone(String utteranceId) {
+                                  if (utteranceId != null && utteranceId.endsWith("_LAST")) {
+                                      isSpeaking = false;
+                                      if (continuousListening) {
+                                          mainHandler.post(() -> startListeningInternal());
+                                      }
+                                  }
+                              }
+
+                              @Override
+                              public void onError(String utteranceId) {
+                                  isSpeaking = false;
+                                  if (continuousListening) {
+                                      mainHandler.post(() -> startListeningInternal());
+                                  }
+                              }
+                          });
+                      }
+                  });
+              }
+
+              public void speakText(String text) {
+                  if (!ttsReady || tts == null || text == null || text.trim().isEmpty()) {
+                      return;
+                  }
+                  stopListeningInternal();
+                  isSpeaking = true;
+
+                  List<String> chunks = splitIntoChunks(text.trim(), TTS_CHUNK_SIZE);
+                  for (int i = 0; i < chunks.size(); i++) {
+                      int mode = (i == 0) ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
+                      String suffix = (i == chunks.size() - 1) ? "_LAST" : ("_" + i);
+                      String utteranceId = "TTS_" + UUID.randomUUID() + suffix;
+                      tts.speak(chunks.get(i), mode, null, utteranceId);
+                  }
+              }
+
+              private List<String> splitIntoChunks(String text, int maxLen) {
+                  List<String> result = new ArrayList<>();
+                  int len = text.length();
+                  int start = 0;
+                  while (start < len) {
+                      int end = Math.min(start + maxLen, len);
+                      if (end < len) {
+                          int lastSpace = text.lastIndexOf(' ', end);
+                          if (lastSpace > start + 100) {
+                              end = lastSpace;
+                          }
+                      }
+                      result.add(text.substring(start, end).trim());
+                      start = end;
+                      while (start < len && text.charAt(start) == ' ') {
+                          start++;
+                      }
+                  }
+                  return result;
+              }
+
+              private void initSpeechRecognizer() {
+                  if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                      return;
+                  }
+                  speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+                  speechRecognizer.setRecognitionListener(new RecognitionListener() {
+                      @Override
+                      public void onReadyForSpeech(Bundle params) {}
+
+                      @Override
+                      public void onBeginningOfSpeech() {}
+
+                      @Override
+                      public void onRmsChanged(float rmsdB) {}
+
+                      @Override
+                      public void onBufferReceived(byte[] buffer) {}
+
+                      @Override
+                      public void onEndOfSpeech() {
+                          if (continuousListening && !isSpeaking) {
+                              mainHandler.postDelayed(() -> startListeningInternal(), 350);
+                          }
+                      }
+
+                      @Override
+                      public void onError(int error) {
+                          if (continuousListening && !isSpeaking) {
+                              mainHandler.postDelayed(() -> startListeningInternal(), 600);
+                          }
+                      }
+
+                      @Override
+                      public void onResults(Bundle results) {
+                          ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                          if (matches != null && !matches.isEmpty()) {
+                              String transcript = JSONObject.quote(matches.get(0));
+                              if (getBridge() != null && getBridge().getWebView() != null) {
+                                  getBridge().getWebView().post(() ->
+                                      getBridge().getWebView().evaluateJavascript(
+                                          "window.dispatchEvent(new CustomEvent('nativeSpeechResult', { detail: " + transcript + " }));",
+                                          null
+                                      )
+                                  );
+                              }
+                          }
+                          if (continuousListening && !isSpeaking) {
+                              mainHandler.postDelayed(() -> startListeningInternal(), 350);
+                          }
+                      }
+
+                      @Override
+                      public void onPartialResults(Bundle partialResults) {}
+
+                      @Override
+                      public void onEvent(int eventType, Bundle params) {}
+                  });
+              }
+
+              public void setContinuousListening(boolean enabled) {
+                  this.continuousListening = enabled;
+                  if (enabled) {
+                      startListeningInternal();
+                  } else {
+                      stopListeningInternal();
+                  }
+              }
+
+              private void startListeningInternal() {
+                  if (speechRecognizer == null || isSpeaking) {
+                      return;
+                  }
+                  Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                  intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                  intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault());
+                  intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
+                  intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L);
+                  intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2000L);
+                  try {
+                      speechRecognizer.startListening(intent);
+                  } catch (Exception ignored) {}
+              }
+
+              private void stopListeningInternal() {
+                  if (speechRecognizer != null) {
+                      try {
+                          speechRecognizer.stopListening();
+                          speechRecognizer.cancel();
+                      } catch (Exception ignored) {}
+                  }
+              }
+
+              private void setupWebChromeClient() {
+                  if (getBridge() == null || getBridge().getWebView() == null) {
+                      return;
+                  }
+                  WebView webView = getBridge().getWebView();
+                  webView.setWebChromeClient(new BridgeWebChromeClient(getBridge()) {
+                      @Override
+                      public void onPermissionRequest(final PermissionRequest request) {
+                          mainHandler.post(() -> request.grant(request.getResources()));
+                      }
+
+                      @Override
+                      public boolean onShowFileChooser(
+                          WebView webView,
+                          ValueCallback<Uri[]> filePathCallback,
+                          WebChromeClient.FileChooserParams fileChooserParams
+                      ) {
+                          if (MainActivity.this.filePathCallback != null) {
+                              MainActivity.this.filePathCallback.onReceiveValue(null);
+                          }
+                          MainActivity.this.filePathCallback = filePathCallback;
+
+                          Intent intent = fileChooserParams.createIntent();
+                          intent.addCategory(Intent.CATEGORY_OPENABLE);
+                          try {
+                              startActivityForResult(intent, REQ_FILE_CHOOSER);
+                          } catch (Exception e) {
+                              MainActivity.this.filePathCallback = null;
+                              return false;
+                          }
+                          return true;
+                      }
+                  });
+              }
+
+              @Override
+              protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
+                  super.onActivityResult(requestCode, resultCode, data);
+                  if (requestCode == REQ_FILE_CHOOSER && filePathCallback != null) {
+                      Uri[] results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+                      filePathCallback.onReceiveValue(results);
+                      filePathCallback = null;
+                  }
+              }
+
+              @Override
+              public void onDestroy() {
+                  continuousListening = false;
+                  stopListeningInternal();
+                  if (speechRecognizer != null) {
+                      speechRecognizer.destroy();
+                      speechRecognizer = null;
+                  }
+                  if (tts != null) {
+                      tts.stop();
+                      tts.shutdown();
+                      tts = null;
+                  }
+                  super.onDestroy();
+              }
+          }
+          """.replace("__APP_ID__", app_id)
+
+          target_java.write_text(java_code, encoding="utf-8")
+          print(f"Generated {target_java}")
+          PY
+
+      - name: Build debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kalender-apk
+          path: android/app/build/outputs/apk/debug/*.apk

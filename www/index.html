@@ -1,0 +1,1202 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Kalender &amp; Notizen Manager</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        dark: {
+                            bg: '#0f141d',
+                            card: '#182232',
+                            border: '#1f2a3e',
+                            hover: '#25334a',
+                            muted: '#94a3b8'
+                        },
+                        accent: {
+                            indigo: '#6366f1',
+                            purple: '#8b5cf6',
+                            blue: '#3b82f6',
+                            cyan: '#06b6d4',
+                            emerald: '#10b981',
+                            rose: '#f43f5e',
+                            amber: '#f59e0b'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f141d;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f141d;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1f2a3e;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #3b82f6;
+        }
+
+        .cal-day {
+            min-height: 85px;
+        }
+        @media (max-width: 640px) {
+            .cal-day {
+                min-height: 60px;
+            }
+        }
+
+        .pb-safe-nav {
+            padding-bottom: 5.5rem;
+        }
+        @media (min-width: 768px) {
+            .pb-safe-nav {
+                padding-bottom: 1.5rem;
+            }
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden bg-dark-bg text-slate-100">
+
+    <!-- TOP HEADER -->
+    <header class="bg-dark-card border-b border-dark-border px-4 py-3 flex items-center justify-between shrink-0 shadow-lg z-30">
+        <div class="flex items-center space-x-3">
+            <button onclick="toggleMobileDrawer()" class="md:hidden p-2 rounded-xl bg-dark-border/60 text-slate-200 hover:bg-dark-hover focus:outline-none">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+                </svg>
+            </button>
+
+            <div class="bg-gradient-to-tr from-accent-indigo via-accent-purple to-accent-cyan p-2 rounded-xl shadow-md shadow-accent-indigo/20">
+                <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-base sm:text-lg font-bold tracking-wide bg-gradient-to-r from-white via-slate-200 to-accent-cyan bg-clip-text text-transparent">
+                    Kalender &amp; Notizen
+                </h1>
+                <p class="text-[10px] sm:text-xs text-dark-muted">A55 &amp; Linux Sync Edition</p>
+            </div>
+        </div>
+
+        <div class="flex items-center space-x-2 sm:space-x-4">
+            <button id="notif-btn" onclick="requestNotificationPermission()" class="flex items-center space-x-1 px-2.5 py-1.5 rounded-xl bg-dark-border/60 hover:bg-dark-hover text-xs font-medium text-dark-muted transition-all border border-dark-border">
+                <svg id="notif-icon" class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
+                </svg>
+                <span id="notif-status-text" class="hidden sm:inline">Alarm-Status</span>
+            </button>
+            <div id="clock-display" class="font-mono text-xs sm:text-sm font-semibold bg-dark-border/40 px-3 py-1.5 rounded-xl border border-dark-border/50 text-accent-cyan">
+                00:00
+            </div>
+        </div>
+    </header>
+
+    <!-- MAIN APP WRAPPER -->
+    <div class="flex flex-1 overflow-hidden relative">
+
+        <!-- DESKTOP SIDEBAR -->
+        <aside class="hidden md:flex flex-col w-64 bg-dark-card border-r border-dark-border p-4 space-y-3 shrink-0 overflow-y-auto">
+            <div class="px-3 py-1 text-xs font-semibold text-dark-muted uppercase tracking-wider">Navigation</div>
+            
+            <button onclick="switchTab('calendar')" id="nav-calendar-dt" class="nav-dt-btn flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all bg-accent-indigo/10 text-accent-indigo border border-accent-indigo/20">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                <span>Monatskalender</span>
+            </button>
+
+            <button onclick="switchTab('week')" id="nav-week-dt" class="nav-dt-btn flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all text-dark-muted hover:bg-dark-hover hover:text-slate-200">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2m0 10V7m6 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"/></svg>
+                <span>Wochenansicht</span>
+            </button>
+
+            <button onclick="switchTab('year')" id="nav-year-dt" class="nav-dt-btn flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all text-dark-muted hover:bg-dark-hover hover:text-slate-200">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
+                <span>Jahresansicht</span>
+            </button>
+
+            <button onclick="switchTab('dayview')" id="nav-dayview-dt" class="nav-dt-btn flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all text-dark-muted hover:bg-dark-hover hover:text-slate-200">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                <span>Tagesansicht / Details</span>
+            </button>
+
+            <button onclick="switchTab('backup')" id="nav-backup-dt" class="nav-dt-btn flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all text-dark-muted hover:bg-dark-hover hover:text-slate-200">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
+                <span>Datensicherung</span>
+            </button>
+
+            <!-- FAVORITEN SEKTION IN DER SIDEBAR -->
+            <div class="pt-4 border-t border-dark-border space-y-2">
+                <div class="px-3 text-xs font-semibold text-accent-amber uppercase tracking-wider flex items-center space-x-1.5">
+                    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+                    <span>Favoriten-Tage</span>
+                </div>
+                <div id="desktop-favorites-list" class="space-y-1">
+                    <!-- Wird per JS befüllt -->
+                </div>
+            </div>
+
+            <div class="pt-4 mt-auto border-t border-dark-border">
+                <button onclick="openModal()" class="w-full flex items-center justify-center space-x-2 py-3 px-4 bg-gradient-to-r from-accent-indigo via-accent-purple to-accent-blue hover:opacity-95 text-white font-medium rounded-xl shadow-lg shadow-accent-indigo/20 transition-all">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                    <span>Neuer Termin</span>
+                </button>
+            </div>
+        </aside>
+
+        <!-- MOBILE DRAWER -->
+        <div id="mobile-drawer" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-40 md:hidden hidden transition-opacity" onclick="toggleMobileDrawer()">
+            <div class="w-72 bg-dark-card h-full border-r border-dark-border p-5 space-y-4 flex flex-col justify-between overflow-y-auto" onclick="event.stopPropagation()">
+                <div class="space-y-4">
+                    <div class="flex items-center justify-between border-b border-dark-border pb-3">
+                        <span class="font-bold text-slate-100 text-base">Menü Navigation</span>
+                        <button onclick="toggleMobileDrawer()" class="p-1 rounded-lg text-dark-muted hover:text-white">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                        </button>
+                    </div>
+
+                    <div class="space-y-1.5">
+                        <button onclick="switchTab('calendar'); toggleMobileDrawer();" class="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-200 hover:bg-dark-hover">
+                            <svg class="w-5 h-5 text-accent-indigo" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                            <span>Monatskalender</span>
+                        </button>
+
+                        <button onclick="switchTab('week'); toggleMobileDrawer();" class="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-200 hover:bg-dark-hover">
+                            <svg class="w-5 h-5 text-accent-blue" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2m0 10V7m6 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"/></svg>
+                            <span>Wochenansicht</span>
+                        </button>
+
+                        <button onclick="switchTab('year'); toggleMobileDrawer();" class="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-200 hover:bg-dark-hover">
+                            <svg class="w-5 h-5 text-accent-amber" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
+                            <span>Jahresansicht</span>
+                        </button>
+
+                        <button onclick="switchTab('dayview'); toggleMobileDrawer();" class="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-200 hover:bg-dark-hover">
+                            <svg class="w-5 h-5 text-accent-cyan" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                            <span>Tagesansicht / Details</span>
+                        </button>
+
+                        <button onclick="switchTab('backup'); toggleMobileDrawer();" class="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-200 hover:bg-dark-hover">
+                            <svg class="w-5 h-5 text-accent-emerald" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
+                            <span>Datensicherung</span>
+                        </button>
+                    </div>
+
+                    <!-- MOBILE FAVORITEN -->
+                    <div class="pt-3 border-t border-dark-border space-y-1.5">
+                        <span class="text-[11px] font-semibold text-accent-amber uppercase tracking-wider px-1">Favoriten-Tage</span>
+                        <div id="mobile-favorites-list" class="space-y-1">
+                            <!-- Wird per JS befüllt -->
+                        </div>
+                    </div>
+                </div>
+
+                <button onclick="openModal(); toggleMobileDrawer();" class="w-full py-3 bg-accent-indigo text-white font-medium text-sm rounded-xl shadow-lg flex items-center justify-center space-x-2 mt-4">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                    <span>Termin Erstellen</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- MAIN CONTENT CONTAINER -->
+        <main class="flex-1 overflow-y-auto p-3 sm:p-6 pb-safe-nav relative">
+
+            <!-- TAB 1: MONATSKALENDER -->
+            <div id="tab-calendar" class="tab-content space-y-4 max-w-6xl mx-auto">
+                <div class="flex items-center justify-between bg-dark-card p-3 sm:p-4 rounded-2xl border border-dark-border shadow-md">
+                    <div class="flex items-center space-x-2 sm:space-x-3">
+                        <h2 id="calendar-month-year" class="text-base sm:text-xl font-bold tracking-wide text-white">
+                            Monat Jahr
+                        </h2>
+                        <button onclick="jumpToToday()" class="px-2.5 py-1 text-xs bg-dark-border/60 hover:bg-dark-hover border border-dark-border rounded-lg text-accent-cyan font-medium transition-colors">
+                            Heute
+                        </button>
+                    </div>
+                    <div class="flex items-center space-x-1 sm:space-x-2">
+                        <button onclick="changeMonth(-1)" class="p-2 rounded-xl bg-dark-border/40 hover:bg-dark-hover border border-dark-border text-slate-300 transition-all">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+                        </button>
+                        <button onclick="changeMonth(1)" class="p-2 rounded-xl bg-dark-border/40 hover:bg-dark-hover border border-dark-border text-slate-300 transition-all">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-7 gap-1 text-center font-semibold text-xs text-dark-muted py-1">
+                    <div>Mo</div><div>Di</div><div>Mi</div><div>Do</div><div>Fr</div><div class="text-accent-cyan">Sa</div><div class="text-accent-rose">So</div>
+                </div>
+
+                <div id="calendar-grid" class="grid grid-cols-7 gap-1 sm:gap-2"></div>
+            </div>
+
+            <!-- TAB 2: WOCHENANSICHT -->
+            <div id="tab-week" class="tab-content hidden space-y-4 max-w-6xl mx-auto">
+                <div class="flex items-center justify-between bg-dark-card p-3 sm:p-4 rounded-2xl border border-dark-border shadow-md">
+                    <div class="flex items-center space-x-2 sm:space-x-3">
+                        <button onclick="changeWeek(-1)" class="p-2 rounded-xl bg-dark-border/40 hover:bg-dark-hover border border-dark-border text-slate-300">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+                        </button>
+                        <h2 id="week-title" class="text-xs sm:text-base font-bold text-white">Wochenübersicht</h2>
+                        <button onclick="changeWeek(1)" class="p-2 rounded-xl bg-dark-border/40 hover:bg-dark-hover border border-dark-border text-slate-300">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                        </button>
+                    </div>
+                    <button onclick="openModal()" class="px-3 py-1.5 text-xs bg-accent-indigo hover:bg-accent-indigo/90 text-white font-medium rounded-lg shadow-md transition-all">
+                        + Neu
+                    </button>
+                </div>
+
+                <div id="week-grid" class="grid grid-cols-1 md:grid-cols-7 gap-3"></div>
+            </div>
+
+            <!-- TAB 3: GANZJAHRESANSICHT -->
+            <div id="tab-year" class="tab-content hidden space-y-4 max-w-6xl mx-auto">
+                <div class="flex items-center justify-between bg-dark-card p-3 sm:p-4 rounded-2xl border border-dark-border shadow-md">
+                    <div class="flex items-center space-x-3">
+                        <button onclick="changeYear(-1)" class="p-2 rounded-xl bg-dark-border/40 hover:bg-dark-hover border border-dark-border text-slate-300">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+                        </button>
+                        <h2 id="year-title" class="text-base sm:text-xl font-bold text-white">Jahresübersicht</h2>
+                        <button onclick="changeYear(1)" class="p-2 rounded-xl bg-dark-border/40 hover:bg-dark-hover border border-dark-border text-slate-300">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                        </button>
+                    </div>
+                    <span class="text-xs text-dark-muted hidden sm:inline">Klick auf einen Monat öffnet die Details</span>
+                </div>
+
+                <div id="year-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"></div>
+            </div>
+
+            <!-- TAB 4: TAGESANSICHT / DETAILS -->
+            <div id="tab-dayview" class="tab-content hidden space-y-4 max-w-3xl mx-auto">
+                <div class="flex items-center justify-between bg-dark-card p-3 sm:p-4 rounded-2xl border border-dark-border shadow-md">
+                    <div class="flex items-center space-x-2 sm:space-x-3">
+                        <button onclick="changeDayView(-1)" class="p-2 rounded-xl bg-dark-border/40 hover:bg-dark-hover border border-dark-border text-slate-300">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+                        </button>
+                        <div class="flex items-center space-x-2">
+                            <h2 id="dayview-date-title" class="text-xs sm:text-base font-bold text-white">Tagesübersicht</h2>
+                            <!-- HIER IST DER FAVORITEN STERN BUTTON -->
+                            <button id="favorite-star-btn" onclick="toggleCurrentDayFavorite()" class="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-dark-border/60 hover:bg-dark-hover text-dark-muted transition-all border border-dark-border text-xs font-medium" title="Tag als Favorit speichern">
+                                <svg id="star-icon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
+                                <span id="star-label" class="hidden sm:inline">Favorit</span>
+                            </button>
+                        </div>
+                        <button onclick="changeDayView(1)" class="p-2 rounded-xl bg-dark-border/40 hover:bg-dark-hover border border-dark-border text-slate-300">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                        </button>
+                    </div>
+                    <button onclick="openModal()" class="px-3 py-1.5 text-xs bg-accent-indigo hover:bg-accent-indigo/90 text-white font-medium rounded-lg shadow-md transition-all">
+                        + Neuer Termin / Notiz
+                    </button>
+                </div>
+
+                <!-- ZEITSPANNE-INFOBOX -->
+                <div id="date-diff-box" class="bg-gradient-to-r from-accent-indigo/20 via-accent-purple/20 to-accent-cyan/20 border border-accent-indigo/40 p-3.5 rounded-2xl flex items-center justify-between shadow-lg">
+                    <div class="flex items-center space-x-3">
+                        <div class="p-2 bg-accent-indigo/30 rounded-xl text-accent-indigo">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        </div>
+                        <div>
+                            <div class="text-[10px] uppercase font-bold tracking-widest text-dark-muted">Abstand zum heutigen Tag</div>
+                            <div id="date-diff-text" class="text-xs sm:text-sm font-semibold text-white mt-0.5">Berechne...</div>
+                        </div>
+                    </div>
+                    <button onclick="jumpToToday()" class="px-2.5 py-1 text-[11px] bg-dark-border/60 hover:bg-dark-hover border border-dark-border rounded-xl text-accent-cyan font-medium transition-colors">
+                        Auf Heute springen
+                    </button>
+                </div>
+
+                <div class="bg-dark-card p-4 sm:p-6 rounded-2xl border border-dark-border space-y-4">
+                    <h3 class="text-xs sm:text-sm font-semibold text-accent-cyan uppercase tracking-wider flex items-center space-x-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        <span>Termine &amp; Notizen des Tages</span>
+                    </h3>
+                    <div id="dayview-events-list" class="space-y-3"></div>
+                </div>
+            </div>
+
+            <!-- TAB 5: SICHERUNG & BACKUP -->
+            <div id="tab-backup" class="tab-content hidden space-y-6 max-w-2xl mx-auto">
+                <div class="bg-dark-card p-5 rounded-2xl border border-dark-border shadow-md space-y-2">
+                    <h2 class="text-base sm:text-lg font-bold text-white flex items-center space-x-2">
+                        <svg class="w-5 h-5 text-accent-cyan" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
+                        <span>Datensicherung &amp; Synchronisation</span>
+                    </h2>
+                    <p class="text-xs text-dark-muted leading-relaxed">
+                        Exportiere deine Termine und Notizen als JSON-Datei, um Daten einfach zwischen deinem Galaxy A55 und deinem Linux-PC auszutauschen.
+                    </p>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div class="bg-dark-card p-5 rounded-2xl border border-dark-border space-y-3 flex flex-col justify-between">
+                        <div>
+                            <div class="text-sm font-semibold text-white mb-1">Daten Exportieren</div>
+                            <p class="text-xs text-dark-muted">Speichert all deine Daten in einer JSON-Datei.</p>
+                        </div>
+                        <button onclick="exportData()" class="w-full py-2.5 px-4 bg-accent-blue hover:bg-accent-blue/90 text-white font-medium text-xs rounded-xl transition-all shadow-md flex items-center justify-center space-x-2">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                            <span>JSON Datei Sichern</span>
+                        </button>
+                    </div>
+
+                    <div class="bg-dark-card p-5 rounded-2xl border border-dark-border space-y-3 flex flex-col justify-between">
+                        <div>
+                            <div class="text-sm font-semibold text-white mb-1">Daten Importieren</div>
+                            <p class="text-xs text-dark-muted">Lade eine zuvor gesicherte JSON-Datei hoch.</p>
+                        </div>
+                        <label class="w-full py-2.5 px-4 bg-dark-border/60 hover:bg-dark-hover border border-dark-border text-slate-200 font-medium text-xs rounded-xl cursor-pointer transition-all shadow-md flex items-center justify-center space-x-2">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                            <span>Datei Laden</span>
+                            <input type="file" id="import-file-input" accept=".json" onchange="importData(event)" class="hidden">
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+        </main>
+    </div>
+
+    <!-- MOBILE BOTTOM NAVIGATION BAR -->
+    <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-dark-card border-t border-dark-border flex items-center justify-around py-2 px-1 z-40 shadow-2xl">
+        <button onclick="switchTab('calendar')" id="nav-calendar-mb" class="nav-mb-btn flex flex-col items-center p-1.5 rounded-xl text-accent-indigo">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+            <span class="text-[9px] font-semibold mt-1">Monat</span>
+        </button>
+
+        <button onclick="switchTab('week')" id="nav-week-mb" class="nav-mb-btn flex flex-col items-center p-1.5 rounded-xl text-dark-muted">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2m0 10V7m6 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"/></svg>
+            <span class="text-[9px] font-semibold mt-1">Woche</span>
+        </button>
+
+        <button onclick="openModal()" class="p-3 bg-gradient-to-tr from-accent-indigo via-accent-purple to-accent-cyan text-white rounded-full shadow-lg shadow-accent-indigo/40 -mt-6 border-2 border-dark-bg focus:outline-none active:scale-95 transition-transform">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"/></svg>
+        </button>
+
+        <button onclick="switchTab('year')" id="nav-year-mb" class="nav-mb-btn flex flex-col items-center p-1.5 rounded-xl text-dark-muted">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
+            <span class="text-[9px] font-semibold mt-1">Jahr</span>
+        </button>
+
+        <button onclick="switchTab('dayview')" id="nav-dayview-mb" class="nav-mb-btn flex flex-col items-center p-1.5 rounded-xl text-dark-muted">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            <span class="text-[9px] font-semibold mt-1">Details</span>
+        </button>
+    </nav>
+
+    <!-- POPUP: NÄCHSTER TERMIN BEIM ÖFFNEN -->
+    <div id="next-event-popup" class="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50 hidden">
+        <div class="bg-dark-card border border-accent-indigo/50 w-full max-w-sm rounded-2xl p-6 shadow-2xl text-center space-y-4">
+            <div class="mx-auto w-12 h-12 bg-accent-indigo/20 text-accent-indigo rounded-full flex items-center justify-center border border-accent-indigo/40">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            </div>
+            <div>
+                <span class="text-[10px] uppercase font-bold tracking-widest text-accent-indigo">Nächster anstehender Termin</span>
+                <h3 id="popup-event-title" class="text-lg font-bold text-white mt-1">Termintitel</h3>
+                <p id="popup-event-datetime" class="text-xs font-mono text-accent-cyan mt-1">Datum & Uhrzeit</p>
+                <p id="popup-event-notes" class="text-xs text-slate-300 mt-3 bg-dark-bg p-3 rounded-xl border border-dark-border italic hidden text-left"></p>
+            </div>
+            <button onclick="closeNextEventPopup()" class="w-full py-2.5 bg-accent-indigo hover:bg-accent-indigo/90 text-white font-medium text-xs rounded-xl shadow-lg transition-all">
+                Alles klar
+            </button>
+        </div>
+    </div>
+
+    <!-- CREATE / EDIT ITEM MODAL -->
+    <div id="item-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50 hidden transition-opacity">
+        <div class="bg-dark-card border border-dark-border w-full max-w-lg rounded-2xl p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            
+            <div class="flex items-center justify-between border-b border-dark-border pb-3">
+                <span class="font-bold text-slate-100 text-sm">Termin &amp; Notiz bearbeiten</span>
+                <button onclick="closeModal()" class="p-1 rounded-lg hover:bg-dark-hover text-dark-muted hover:text-white">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <form id="item-form" onsubmit="saveItem(event)" class="space-y-4 text-xs">
+                <input type="hidden" id="item-id">
+
+                <div class="space-y-1">
+                    <label class="font-medium text-slate-300">Titel / Bezeichnung *</label>
+                    <input type="text" id="item-title" required placeholder="z. B. Werkstatt Termin oder Notiz" class="w-full bg-dark-bg border border-dark-border rounded-xl px-3 py-2.5 text-white outline-none focus:border-accent-indigo transition-colors text-sm">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <label class="font-medium text-slate-300">Datum *</label>
+                        <input type="date" id="item-date" required class="w-full bg-dark-bg border border-dark-border rounded-xl px-3 py-2 text-white outline-none focus:border-accent-indigo">
+                    </div>
+                    <div class="space-y-1">
+                        <label class="font-medium text-slate-300">Uhrzeit</label>
+                        <input type="time" id="item-time" class="w-full bg-dark-bg border border-dark-border rounded-xl px-3 py-2 text-white outline-none focus:border-accent-indigo">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <label class="font-medium text-slate-300">Kategorie</label>
+                        <select id="item-category" class="w-full bg-dark-bg border border-dark-border rounded-xl px-3 py-2 text-white outline-none focus:border-accent-indigo">
+                            <option value="Privat">Privat</option>
+                            <option value="Werkstatt">Werkstatt</option>
+                            <option value="Wichtig">Wichtig</option>
+                            <option value="Arbeit">Arbeit</option>
+                            <option value="Sonstiges">Sonstiges</option>
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label class="font-medium text-slate-300">Alarm / Erinnerung</label>
+                        <select id="item-alarm" class="w-full bg-dark-bg border border-dark-border rounded-xl px-3 py-2 text-white outline-none focus:border-accent-indigo">
+                            <option value="none">Kein Alarm</option>
+                            <option value="at_time">Pünktlich zur Uhrzeit</option>
+                            <option value="5_min">5 Min. vorher</option>
+                            <option value="15_min">15 Min. vorher</option>
+                            <option value="1_hour">1 Std. vorher</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="space-y-1">
+                    <label class="font-medium text-slate-300">Notizen / Details</label>
+                    <textarea id="item-notes" rows="3" placeholder="Zusätzliche Notizen eintragen..." class="w-full bg-dark-bg border border-dark-border rounded-xl px-3 py-2 text-white outline-none focus:border-accent-indigo resize-none"></textarea>
+                </div>
+
+                <div class="flex items-center justify-end space-x-3 pt-3 border-t border-dark-border">
+                    <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl bg-dark-border/40 hover:bg-dark-hover text-slate-300 transition-all font-medium">
+                        Abbrechen
+                    </button>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-gradient-to-r from-accent-indigo to-accent-blue hover:opacity-90 text-white font-medium shadow-md transition-all">
+                        Speichern
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ALARM NOTIFICATION POPUP -->
+    <div id="alarm-modal" class="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-50 hidden">
+        <div class="bg-dark-card border-2 border-accent-rose w-full max-w-sm rounded-2xl p-6 shadow-2xl text-center space-y-4">
+            <div class="mx-auto w-16 h-16 bg-accent-rose/20 text-accent-rose rounded-full flex items-center justify-center border border-accent-rose/40">
+                <svg class="w-8 h-8 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+            </div>
+            <div>
+                <span class="text-xs uppercase font-bold tracking-widest text-accent-rose">Alarm &amp; Erinnerung</span>
+                <h3 id="alarm-modal-title" class="text-xl font-bold text-white mt-1">Termintitel</h3>
+                <p id="alarm-modal-time" class="text-sm font-mono text-dark-muted mt-0.5">14:00 Uhr</p>
+                <p id="alarm-modal-notes" class="text-xs text-slate-300 mt-2 bg-dark-bg p-2 rounded-lg border border-dark-border italic hidden"></p>
+            </div>
+            <button onclick="closeModalDirect('alarm-modal')" class="w-full py-3 bg-accent-rose hover:bg-accent-rose/90 text-white font-bold rounded-xl shadow-lg transition-all">
+                Alarm Bestätigen
+            </button>
+        </div>
+    </div>
+
+    <!-- JAVASCRIPT LOGIC -->
+    <script>
+        let state = {
+            events: [],
+            favorites: [],
+            currentTab: 'calendar',
+            currentDate: new Date(),
+            selectedDate: formatDateIso(new Date()),
+            weekDate: new Date(),
+            yearDate: new Date(),
+            dayViewDate: new Date(),
+            triggeredAlarms: new Set()
+        };
+
+        const monthNames = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+
+        window.addEventListener('DOMContentLoaded', () => {
+            loadFromLocalStorage();
+            updateClock();
+            setInterval(updateClock, 1000);
+            setInterval(checkAlarms, 10000);
+            renderCalendar();
+            renderWeek();
+            renderYear();
+            renderDayView();
+            renderFavoritesUI();
+
+            checkAndShowNextEventPopup();
+        });
+
+        function loadFromLocalStorage() {
+            try {
+                const storedEvents = localStorage.getItem('planner_events');
+                if (storedEvents) state.events = JSON.parse(storedEvents);
+
+                const storedFavs = localStorage.getItem('planner_favorites');
+                if (storedFavs) state.favorites = JSON.parse(storedFavs);
+            } catch (e) {
+                console.error("LocalStorage Fehler", e);
+            }
+        }
+
+        function saveToLocalStorage() {
+            localStorage.setItem('planner_events', JSON.stringify(state.events));
+            localStorage.setItem('planner_favorites', JSON.stringify(state.favorites));
+            renderCalendar();
+            renderWeek();
+            renderYear();
+            renderDayView();
+            renderFavoritesUI();
+        }
+
+        function toggleMobileDrawer() {
+            document.getElementById('mobile-drawer').classList.toggle('hidden');
+        }
+
+        function switchTab(tabName) {
+            state.currentTab = tabName;
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+            document.getElementById(`tab-${tabName}`).classList.remove('hidden');
+
+            document.querySelectorAll('.nav-dt-btn').forEach(btn => {
+                btn.className = 'nav-dt-btn flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all text-dark-muted hover:bg-dark-hover hover:text-slate-200';
+            });
+            const activeDt = document.getElementById(`nav-${tabName}-dt`);
+            if (activeDt) {
+                activeDt.className = 'nav-dt-btn flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all bg-accent-indigo/10 text-accent-indigo border border-accent-indigo/20';
+            }
+
+            document.querySelectorAll('.nav-mb-btn').forEach(btn => {
+                btn.className = 'nav-mb-btn flex flex-col items-center p-1.5 rounded-xl text-dark-muted';
+            });
+            const activeMb = document.getElementById(`nav-${tabName}-mb`);
+            if (activeMb) {
+                activeMb.className = 'nav-mb-btn flex flex-col items-center p-1.5 rounded-xl text-accent-indigo';
+            }
+
+            if (tabName === 'calendar') renderCalendar();
+            if (tabName === 'week') renderWeek();
+            if (tabName === 'year') renderYear();
+            if (tabName === 'dayview') renderDayView();
+        }
+
+        /* --- FAVORITEN LOGIK --- */
+        function toggleCurrentDayFavorite() {
+            const dateStr = state.selectedDate;
+            const index = state.favorites.indexOf(dateStr);
+            if (index > -1) {
+                state.favorites.splice(index, 1);
+            } else {
+                state.favorites.push(dateStr);
+                state.favorites.sort();
+            }
+            saveToLocalStorage();
+        }
+
+        function renderFavoritesUI() {
+            const dtList = document.getElementById('desktop-favorites-list');
+            const mbList = document.getElementById('mobile-favorites-list');
+            dtList.innerHTML = '';
+            mbList.innerHTML = '';
+
+            if (state.favorites.length === 0) {
+                const emptyHtml = '<span class="text-[10px] text-dark-muted px-3 italic">Keine Favoriten gespeichert</span>';
+                dtList.innerHTML = emptyHtml;
+                mbList.innerHTML = emptyHtml;
+                return;
+            }
+
+            state.favorites.forEach(dateStr => {
+                const parts = dateStr.split('-');
+                const dObj = new Date(parts[0], parts[1] - 1, parts[2]);
+                const formattedLabel = dObj.toLocaleDateString('de-DE', { day: '2-digit', month: 'short', year: 'numeric' });
+                const count = state.events.filter(e => e.date === dateStr).length;
+
+                const btnHtml = `
+                    <button onclick="openFavoriteDate('${dateStr}')" class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-slate-200 hover:bg-dark-hover hover:text-accent-amber transition-all group">
+                        <div class="flex items-center space-x-2 truncate">
+                            <svg class="w-3.5 h-3.5 text-accent-amber shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+                            <span class="truncate">${formattedLabel}</span>
+                        </div>
+                        ${count > 0 ? `<span class="px-1.5 py-0.5 text-[9px] bg-accent-amber/20 text-accent-amber rounded-full font-mono shrink-0">${count}</span>` : ''}
+                    </button>
+                `;
+                dtList.innerHTML += btnHtml;
+                mbList.innerHTML += btnHtml;
+            });
+        }
+
+        function openFavoriteDate(dateStr) {
+            state.selectedDate = dateStr;
+            const parts = dateStr.split('-');
+            state.dayViewDate = new Date(parts[0], parts[1] - 1, parts[2]);
+            switchTab('dayview');
+            document.getElementById('mobile-drawer').classList.add('hidden');
+        }
+
+        /* --- NÄCHSTER TERMIN POPUP BEIM START --- */
+        function checkAndShowNextEventPopup() {
+            if (state.events.length === 0) return;
+
+            const nowIso = formatDateIso(new Date());
+            const nowTime = new Date().toTimeString().substring(0, 5);
+
+            const sortedEvents = [...state.events].sort((a, b) => {
+                if (a.date !== b.date) return a.date.localeCompare(b.date);
+                return (a.time || '00:00').localeCompare(b.time || '00:00');
+            });
+
+            let nextEvent = sortedEvents.find(e => {
+                if (e.date > nowIso) return true;
+                if (e.date === nowIso && (!e.time || e.time >= nowTime)) return true;
+                return false;
+            });
+
+            if (!nextEvent) {
+                nextEvent = sortedEvents[0];
+            }
+
+            if (nextEvent) {
+                document.getElementById('popup-event-title').innerText = nextEvent.title;
+                document.getElementById('popup-event-datetime').innerText = `📅 ${nextEvent.date} ${nextEvent.time ? 'um ' + nextEvent.time + ' Uhr' : '(Ganztägig)'}`;
+                
+                const notesEl = document.getElementById('popup-event-notes');
+                if (nextEvent.notes) {
+                    notesEl.innerText = nextEvent.notes;
+                    notesEl.classList.remove('hidden');
+                } else {
+                    notesEl.classList.add('hidden');
+                }
+
+                document.getElementById('next-event-popup').classList.remove('hidden');
+            }
+        }
+
+        function closeNextEventPopup() {
+            document.getElementById('next-event-popup').classList.add('hidden');
+        }
+
+        /* --- MONATSKALENDER --- */
+        function changeMonth(delta) {
+            state.currentDate.setMonth(state.currentDate.getMonth() + delta);
+            renderCalendar();
+        }
+
+        function jumpToToday() {
+            const today = new Date();
+            state.currentDate = today;
+            state.selectedDate = formatDateIso(today);
+            state.dayViewDate = today;
+            state.weekDate = today;
+            renderCalendar();
+            renderDayView();
+            renderWeek();
+            switchTab('dayview');
+        }
+
+        function handleDayClick(dateStr) {
+            state.selectedDate = dateStr;
+            const parts = dateStr.split('-');
+            state.dayViewDate = new Date(parts[0], parts[1] - 1, parts[2]);
+            switchTab('dayview');
+        }
+
+        function renderCalendar() {
+            const year = state.currentDate.getFullYear();
+            const month = state.currentDate.getMonth();
+            document.getElementById('calendar-month-year').innerText = `${monthNames[month]} ${year}`;
+
+            const grid = document.getElementById('calendar-grid');
+            grid.innerHTML = '';
+
+            const firstDayIndex = (new Date(year, month, 1).getDay() + 6) % 7;
+            const daysInMonth = new Date(year, month + 1, 0).getDate();
+            const daysInPrevMonth = new Date(year, month, 0).getDate();
+            const todayStr = formatDateIso(new Date());
+
+            for (let i = firstDayIndex; i > 0; i--) {
+                const dayNum = daysInPrevMonth - i + 1;
+                const div = document.createElement('div');
+                div.className = 'cal-day p-1.5 sm:p-2 bg-dark-card/30 rounded-xl border border-dark-border/30 opacity-40 text-xs text-dark-muted';
+                div.innerHTML = `<span class="font-semibold">${dayNum}</span>`;
+                grid.appendChild(div);
+            }
+
+            for (let day = 1; day <= daysInMonth; day++) {
+                const dateObj = new Date(year, month, day);
+                const dateStr = formatDateIso(dateObj);
+                const isToday = dateStr === todayStr;
+                const isSelected = dateStr === state.selectedDate;
+                const isFav = state.favorites.includes(dateStr);
+
+                const dayEvents = state.events.filter(e => e.date === dateStr);
+
+                const div = document.createElement('div');
+                div.onclick = () => handleDayClick(dateStr);
+
+                let borderClass = 'border border-dark-border bg-dark-card hover:border-accent-indigo/50';
+                if (isSelected) {
+                    borderClass = 'border-2 border-accent-indigo bg-accent-indigo/20 shadow-lg shadow-accent-indigo/20';
+                } else if (isToday) {
+                    borderClass = 'border-2 border-accent-cyan bg-accent-cyan/10';
+                }
+
+                div.className = `cal-day p-1.5 sm:p-2 rounded-xl ${borderClass} cursor-pointer transition-all flex flex-col justify-between group`;
+                
+                let itemsPreview = '';
+                if (dayEvents.length > 0) {
+                    itemsPreview += `<div class="flex items-center space-x-1"><span class="w-2 h-2 rounded-full bg-accent-indigo shrink-0"></span><span class="text-[10px] truncate hidden sm:inline text-slate-300 font-medium">${escapeHtml(dayEvents[0].title)}</span></div>`;
+                }
+
+                div.innerHTML = `
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold ${isSelected ? 'text-accent-indigo font-extrabold' : (isToday ? 'text-accent-cyan' : 'text-slate-200 group-hover:text-accent-indigo')}">${day}</span>
+                        <div class="flex items-center space-x-1">
+                            ${isFav ? `<svg class="w-3 h-3 text-accent-amber" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>` : ''}
+                            ${dayEvents.length > 0 ? `<span class="text-[10px] font-mono bg-dark-border px-1.5 py-0.5 rounded-full text-dark-muted sm:hidden">${dayEvents.length}</span>` : ''}
+                        </div>
+                    </div>
+                    <div class="space-y-0.5 overflow-hidden">
+                        ${itemsPreview}
+                    </div>
+                `;
+                grid.appendChild(div);
+            }
+        }
+
+        /* --- WOCHENANSICHT --- */
+        function changeWeek(delta) {
+            state.weekDate.setDate(state.weekDate.getDate() + (delta * 7));
+            renderWeek();
+        }
+
+        function renderWeek() {
+            const grid = document.getElementById('week-grid');
+            grid.innerHTML = '';
+
+            const current = new Date(state.weekDate);
+            const dayOfWeek = (current.getDay() + 6) % 7;
+            const monday = new Date(current);
+            monday.setDate(current.getDate() - dayOfWeek);
+
+            const sunday = new Date(monday);
+            sunday.setDate(monday.getDate() + 6);
+
+            document.getElementById('week-title').innerText = `${monday.getDate()}. ${monthNames[monday.getMonth()]} - ${sunday.getDate()}. ${monthNames[sunday.getMonth()]} ${sunday.getFullYear()}`;
+
+            const todayStr = formatDateIso(new Date());
+
+            for (let i = 0; i < 7; i++) {
+                const dayObj = new Date(monday);
+                dayObj.setDate(monday.getDate() + i);
+                const dateStr = formatDateIso(dayObj);
+                const isToday = dateStr === todayStr;
+                const isSelected = dateStr === state.selectedDate;
+                const isFav = state.favorites.includes(dateStr);
+
+                const dayEvents = state.events.filter(e => e.date === dateStr);
+
+                const card = document.createElement('div');
+                card.onclick = () => handleDayClick(dateStr);
+
+                let borderClass = 'border-dark-border bg-dark-card';
+                if (isSelected) {
+                    borderClass = 'border-2 border-accent-indigo bg-accent-indigo/20';
+                } else if (isToday) {
+                    borderClass = 'border-accent-cyan bg-accent-cyan/5';
+                }
+
+                card.className = `bg-dark-card border ${borderClass} p-3 rounded-2xl flex flex-col space-y-2 min-h-[160px] cursor-pointer hover:border-accent-indigo/50 transition-all`;
+
+                let dayItems = '';
+                dayEvents.forEach(e => {
+                    dayItems += `<div class="p-1.5 bg-accent-indigo/10 border border-accent-indigo/20 rounded-lg text-xs truncate text-slate-200">📌 ${escapeHtml(e.title)}</div>`;
+                });
+
+                const dayNames = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+
+                card.innerHTML = `
+                    <div class="flex items-center justify-between border-b border-dark-border pb-2">
+                        <span class="text-xs font-bold ${isSelected ? 'text-accent-indigo' : (isToday ? 'text-accent-cyan' : 'text-slate-200')}">${dayNames[i]} ${dayObj.getDate()}</span>
+                        ${isFav ? `<svg class="w-3.5 h-3.5 text-accent-amber" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>` : ''}
+                    </div>
+                    <div class="space-y-1.5 flex-1 overflow-y-auto max-h-48">
+                        ${dayItems || '<span class="text-[10px] text-dark-muted italic">Keine Einträge</span>'}
+                    </div>
+                `;
+                grid.appendChild(card);
+            }
+        }
+
+        /* --- GANZJAHRESANSICHT --- */
+        function changeYear(delta) {
+            state.yearDate.setFullYear(state.yearDate.getFullYear() + delta);
+            renderYear();
+        }
+
+        function renderYear() {
+            const targetYear = state.yearDate.getFullYear();
+            document.getElementById('year-title').innerText = `Jahresübersicht ${targetYear}`;
+
+            const grid = document.getElementById('year-grid');
+            grid.innerHTML = '';
+
+            for (let m = 0; m < 12; m++) {
+                const countEvents = state.events.filter(e => {
+                    const d = new Date(e.date);
+                    return d.getFullYear() === targetYear && d.getMonth() === m;
+                }).length;
+
+                const card = document.createElement('div');
+                card.onclick = () => {
+                    state.currentDate = new Date(targetYear, m, 1);
+                    switchTab('calendar');
+                };
+
+                card.className = 'bg-dark-card border border-dark-border hover:border-accent-indigo/50 p-4 rounded-2xl cursor-pointer transition-all flex flex-col justify-between space-y-3 group';
+
+                card.innerHTML = `
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-base font-bold text-white group-hover:text-accent-indigo transition-colors">${monthNames[m]}</h3>
+                        <span class="text-xs font-mono text-dark-muted">${targetYear}</span>
+                    </div>
+                    <div class="text-xs">
+                        <span class="px-2 py-1 rounded-lg bg-accent-indigo/20 text-accent-indigo font-medium">${countEvents} Einträge</span>
+                    </div>
+                `;
+                grid.appendChild(card);
+            }
+        }
+
+        /* --- TAGESANSICHT / DETAILS MIT FAVORITEN-STATUS --- */
+        function changeDayView(delta) {
+            state.dayViewDate.setDate(state.dayViewDate.getDate() + delta);
+            state.selectedDate = formatDateIso(state.dayViewDate);
+            renderDayView();
+        }
+
+        function renderDayView() {
+            const dateStr = formatDateIso(state.dayViewDate);
+            const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+            document.getElementById('dayview-date-title').innerText = state.dayViewDate.toLocaleDateString('de-DE', options);
+
+            const isFav = state.favorites.includes(dateStr);
+            const starBtn = document.getElementById('favorite-star-btn');
+            const starIcon = document.getElementById('star-icon');
+            const starLabel = document.getElementById('star-label');
+
+            if (isFav) {
+                starBtn.className = 'flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-accent-amber/20 border border-accent-amber/40 text-accent-amber transition-all shadow-md text-xs font-medium';
+                starIcon.setAttribute('fill', 'currentColor');
+                starLabel.innerText = "Favorit";
+                starBtn.title = "Favorit entfernen";
+            } else {
+                starBtn.className = 'flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-dark-border/60 hover:bg-dark-hover text-dark-muted transition-all border border-dark-border text-xs font-medium';
+                starIcon.setAttribute('fill', 'none');
+                starLabel.innerText = "Merken";
+                starBtn.title = "Tag als Favorit speichern";
+            }
+
+            calculateDateDifference(state.dayViewDate);
+
+            const eventsList = document.getElementById('dayview-events-list');
+            eventsList.innerHTML = '';
+
+            const dayEvents = state.events.filter(e => e.date === dateStr);
+
+            if (dayEvents.length === 0) {
+                eventsList.innerHTML = '<p class="text-xs text-dark-muted italic py-2">Keine Termine oder Notizen für diesen Tag hinterlegt.</p>';
+            } else {
+                dayEvents.forEach(e => {
+                    const el = document.createElement('div');
+                    el.className = 'p-3 bg-dark-bg border border-dark-border hover:border-accent-indigo/50 rounded-xl flex items-start justify-between space-x-2 cursor-pointer transition-all group';
+                    el.onclick = () => editItem(e.id);
+                    el.innerHTML = `
+                        <div class="space-y-1 flex-1 min-w-0">
+                            <div class="flex items-center space-x-2">
+                                <span class="font-bold text-sm text-white group-hover:text-accent-indigo transition-colors">${escapeHtml(e.title)}</span>
+                                <span class="px-2 py-0.5 text-[10px] rounded-md bg-accent-indigo/20 text-accent-indigo font-medium shrink-0">${e.category || 'Privat'}</span>
+                            </div>
+                            <div class="text-xs font-mono text-accent-cyan">${e.time ? e.time + ' Uhr' : 'Ganztägig'}</div>
+                            ${e.notes ? `<div class="text-xs text-slate-300 bg-dark-card p-2 rounded-lg border border-dark-border/60 mt-1 whitespace-pre-wrap">${escapeHtml(e.notes)}</div>` : ''}
+                        </div>
+                        <div class="flex items-center space-x-1 shrink-0">
+                            <button onclick="event.stopPropagation(); editItem('${e.id}')" class="p-1.5 text-dark-muted hover:text-accent-indigo transition-colors" title="Bearbeiten">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                            </button>
+                            <button onclick="event.stopPropagation(); confirmDelete('${e.id}', '${escapeHtml(e.title).replace(/'/g, "\\'")}')" class="p-1.5 text-dark-muted hover:text-accent-rose transition-colors" title="Löschen">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                            </button>
+                        </div>
+                    `;
+                    eventsList.appendChild(el);
+                });
+            }
+        }
+
+        /* --- ABSTAND IN WOCHEN & TAGEN BERECHNEN --- */
+        function calculateDateDifference(targetDate) {
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+
+            const target = new Date(targetDate);
+            target.setHours(0, 0, 0, 0);
+
+            const diffTime = target - today;
+            const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
+
+            const diffEl = document.getElementById('date-diff-text');
+
+            if (diffDays === 0) {
+                diffEl.innerText = "Das ist heute!";
+            } else if (diffDays === 1) {
+                diffEl.innerText = "Das ist morgen (in 1 Tag)";
+            } else if (diffDays === -1) {
+                diffEl.innerText = "Das war gestern (vor 1 Tag)";
+            } else if (diffDays > 0) {
+                const weeks = Math.floor(diffDays / 7);
+                const remDays = diffDays % 7;
+                
+                let text = `In ${diffDays} Tagen`;
+                if (weeks >= 1) {
+                    text = `In ca. ${weeks} ${weeks === 1 ? 'Woche' : 'Wochen'}`;
+                    if (remDays > 0) {
+                        text += ` und ${remDays} ${remDays === 1 ? 'Tag' : 'Tagen'}`;
+                    }
+                    text += ` (${diffDays} Tage gesamt)`;
+                }
+                diffEl.innerText = text;
+            } else {
+                const absDays = Math.abs(diffDays);
+                const weeks = Math.floor(absDays / 7);
+                const remDays = absDays % 7;
+
+                let text = `Vor ${absDays} Tagen`;
+                if (weeks >= 1) {
+                    text = `Vor ca. ${weeks} ${weeks === 1 ? 'Woche' : 'Wochen'}`;
+                    if (remDays > 0) {
+                        text += ` und ${remDays} ${remDays === 1 ? 'Tag' : 'Tagen'}`;
+                    }
+                    text += ` (${absDays} Tage gesamt)`;
+                }
+                diffEl.innerText = text;
+            }
+        }
+
+        /* --- MODAL DIALOGS --- */
+        function openModal() {
+            document.getElementById('item-form').reset();
+            document.getElementById('item-id').value = '';
+            document.getElementById('item-date').value = state.selectedDate;
+            document.getElementById('item-modal').classList.remove('hidden');
+        }
+
+        function editItem(id) {
+            const item = state.events.find(e => e.id === id);
+            if (!item) return;
+
+            document.getElementById('item-id').value = item.id;
+            document.getElementById('item-title').value = item.title || '';
+            document.getElementById('item-date').value = item.date || state.selectedDate;
+            document.getElementById('item-time').value = item.time || '';
+            document.getElementById('item-category').value = item.category || 'Privat';
+            document.getElementById('item-notes').value = item.notes || '';
+            document.getElementById('item-alarm').value = item.alarm || 'none';
+
+            document.getElementById('item-modal').classList.remove('hidden');
+        }
+
+        function closeModal() {
+            document.getElementById('item-modal').classList.add('hidden');
+        }
+
+        function closeModalDirect(modalId) {
+            document.getElementById(modalId).classList.add('hidden');
+        }
+
+        function saveItem(e) {
+            e.preventDefault();
+            const existingId = document.getElementById('item-id').value;
+            const id = existingId || 'item_' + Date.now();
+            const title = document.getElementById('item-title').value.trim();
+            const date = document.getElementById('item-date').value;
+            const time = document.getElementById('item-time').value;
+            const category = document.getElementById('item-category').value;
+            const notes = document.getElementById('item-notes').value.trim();
+            const alarm = document.getElementById('item-alarm').value;
+
+            const item = { id, title, date, time, category, notes, alarm };
+            if (existingId) {
+                const idx = state.events.findIndex(x => x.id === existingId);
+                if (idx !== -1) state.events[idx] = item;
+                else state.events.push(item);
+            } else {
+                state.events.push(item);
+            }
+
+            saveToLocalStorage();
+            closeModal();
+        }
+
+        function confirmDelete(id, title) {
+            if (confirm(`Möchtest du den Termin / die Notiz "${title}" wirklich löschen?`)) {
+                state.events = state.events.filter(e => e.id !== id);
+                saveToLocalStorage();
+            }
+        }
+
+        /* --- AUDIO & ALARM SYSTEM --- */
+        let audioCtx = null;
+
+        function triggerAlarmSound() {
+            try {
+                if (!audioCtx) {
+                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(587.33, now);
+                osc.frequency.exponentialRampToValueAtTime(880, now + 0.3);
+
+                gain.gain.setValueAtTime(0.3, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                osc.start(now);
+                osc.stop(now + 1.2);
+            } catch (e) {
+                console.log("Audio Context error:", e);
+            }
+        }
+
+        function requestNotificationPermission() {
+            if ("Notification" in window) {
+                Notification.requestPermission().then(permission => {
+                    if (permission === "granted") {
+                        document.getElementById('notif-status-text').innerText = "Aktiv";
+                        document.getElementById('notif-btn').classList.add('text-accent-emerald');
+                    }
+                });
+            }
+        }
+
+        function checkAlarms() {
+            const now = new Date();
+            const dateStr = formatDateIso(now);
+            const timeStr = now.toTimeString().substring(0, 5);
+
+            state.events.forEach(item => {
+                if (!item.time || item.alarm === 'none') return;
+
+                const alarmKey = `${item.id}_${item.date}_${item.time}`;
+                if (state.triggeredAlarms.has(alarmKey)) return;
+
+                if (item.date === dateStr && item.time === timeStr) {
+                    state.triggeredAlarms.add(alarmKey);
+                    triggerAlarmSound();
+
+                    if (navigator.vibrate) {
+                        navigator.vibrate([300, 100, 300]);
+                    }
+
+                    if ("Notification" in window && Notification.permission === "granted") {
+                        new Notification("Erinnerung: " + item.title, {
+                            body: item.notes || `Termin um ${item.time} Uhr`
+                        });
+                    }
+
+                    document.getElementById('alarm-modal-title').innerText = item.title;
+                    document.getElementById('alarm-modal-time').innerText = `${item.time} Uhr (${item.category || 'Termin'})`;
+                    
+                    const notesEl = document.getElementById('alarm-modal-notes');
+                    if (item.notes) {
+                        notesEl.innerText = item.notes;
+                        notesEl.classList.remove('hidden');
+                    } else {
+                        notesEl.classList.add('hidden');
+                    }
+
+                    document.getElementById('alarm-modal').classList.remove('hidden');
+                }
+            });
+        }
+
+        /* --- JSON BACKUP --- */
+        function exportData() {
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify({
+                events: state.events,
+                favorites: state.favorites
+            }, null, 2));
+
+            const downloadAnchor = document.createElement('a');
+            downloadAnchor.setAttribute("href", dataStr);
+            downloadAnchor.setAttribute("download", `kalender_notizen_backup_${formatDateIso(new Date())}.json`);
+            document.body.appendChild(downloadAnchor);
+            downloadAnchor.click();
+            downloadAnchor.remove();
+        }
+
+        function importData(event) {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const imported = JSON.parse(e.target.result);
+                    if (imported.events) {
+                        state.events = imported.events;
+                        if (imported.favorites) state.favorites = imported.favorites;
+                        saveToLocalStorage();
+                        alert("Daten erfolgreich importiert!");
+                    } else {
+                        alert("Ungültiges Dateiformat.");
+                    }
+                } catch (err) {
+                    alert("Fehler beim Lesen der Datei.");
+                }
+            };
+            reader.readAsText(event.target.files[0]);
+        }
+
+        /* --- UTILS --- */
+        function updateClock() {
+            const now = new Date();
+            const hrs = String(now.getHours()).padStart(2, '0');
+            const mins = String(now.getMinutes()).padStart(2, '0');
+            document.getElementById('clock-display').innerText = `${hrs}:${mins}`;
+        }
+
+        function formatDateIso(date) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function escapeHtml(str) {
+            if (!str) return '&#8203;';
+            return str.replace(/&/g, "&amp;")
+                      .replace(/</g, "&lt;")
+                      .replace(/>/g, "&gt;")
+                      .replace(/"/g, "&quot;")
+                      .replace(/'/g, "&#039;");
+        }
+    </script>
+</body>
+</html>

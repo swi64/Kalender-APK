@@ -1,0 +1,8 @@
+{
+  "appId": "de.swi64.kalender",
+  "appName": "Kalender",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
